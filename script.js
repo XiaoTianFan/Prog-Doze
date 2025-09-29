@@ -3,6 +3,7 @@ paper.setup(document.getElementById('paper-canvas'));
 
 const randomIn = (min, max) => Math.random() * (max - min) + min;
 const clamp01 = (n) => Math.min(1, Math.max(0, n));
+const randomPick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 const BLEND_MODES = [
   'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten',
@@ -10,63 +11,19 @@ const BLEND_MODES = [
   'exclusion', 'hue', 'saturation', 'color', 'luminosity'
 ];
 
-const randomPick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const START_EVENTS = ['pointerdown', 'keydown', 'touchstart'];
 
-function randomizeItemStyle(item) {
-  item.blendMode = randomPick(BLEND_MODES);
-  item.opacity = randomIn(0.7, 1);
+const audioOverlay = document.getElementById('audio-overlay');
+const playButton = document.getElementById('play-button');
+const volumeSlider = document.getElementById('volume-control');
+let targetVolume = volumeSlider ? parseFloat(volumeSlider.value || '0.4') : 0.4;
 
-  const gradientStops = item.fillColor?.gradient?.stops;
-  if (!gradientStops) return;
-
-  gradientStops.forEach(stop => {
-    const c = stop.color.clone();
-    c.hue = (c.hue + randomIn(0, 360)) % 360;
-    if (typeof c.brightness === 'number') {
-      c.brightness = clamp01(randomIn(0.6, 1.2));
-    } else if (typeof c.lightness === 'number') {
-      c.lightness = clamp01(randomIn(0.5, 1.2));
-    }
-    c.saturation = clamp01(randomIn(0.6, 1.2));
-    c.alpha = item.opacity;
-    stop.color = c;
-  });
-}
-
-function randomizeItemPosition(item) {
-  const v = paper.view.bounds;
-  const b = item.bounds;
-  const halfW = b.width / 2;
-  const halfH = b.height / 2;
-  const minX = v.left + halfW;
-  const maxX = v.right - halfW;
-  const minY = v.top + halfH;
-  const maxY = v.bottom - halfH;
-  const x = randomIn(minX, Math.max(minX, maxX));
-  const y = randomIn(minY, Math.max(minY, maxY));
-  item.position = new paper.Point(x, y);
-}
-
-function attachHoverHandlers(root) {
-  root.onMouseEnter = function () {
-    randomizeItemPosition(root);
-    randomizeItemStyle(root);
-  };
-  if (root.children) {
-    root.children.forEach(child => attachHoverHandlers(child));
-  }
-}
-
-async function loadSVG(url) {
-  return new Promise((resolve, reject) => {
-    paper.project.importSVG(url, {
-      expandShapes: true,
-      insert: false,
-      onLoad: resolve,
-      onError: reject
-    });
-  });
-}
+let audioContext = null;
+let audio = null;
+let gain = null;
+let fadeTimerId = null;
+let lastIndex = -1;
+let audioStarted = false;
 
 const AUDIO_FILES = [
   './assets/clips/Caravan_In The Land Of Grey & Pink_In The Land Of Grey & Pink_clip1.ogg',
@@ -127,17 +84,61 @@ const AUDIO_FILES = [
   './assets/clips/Yes_Fragile_Roundabout_clip4.ogg'
 ];
 
-const audioOverlay = document.getElementById('audio-overlay');
-const playButton = document.getElementById('play-button');
-const volumeSlider = document.getElementById('volume-control');
-let targetVolume = volumeSlider ? parseFloat(volumeSlider.value || '0.4') : 0.4;
+function randomizeItemStyle(item) {
+  item.blendMode = randomPick(BLEND_MODES);
+  item.opacity = randomIn(0.7, 1);
 
-let audioContext = null;
-let audio = null;
-let gain = null;
-let fadeTimerId = null;
-let lastIndex = -1;
-let audioStarted = false;
+  const gradientStops = item.fillColor?.gradient?.stops;
+  if (!gradientStops) return;
+
+  gradientStops.forEach(stop => {
+    const c = stop.color.clone();
+    c.hue = (c.hue + randomIn(0, 360)) % 360;
+    if (typeof c.brightness === 'number') {
+      c.brightness = clamp01(randomIn(0.6, 1.2));
+    } else if (typeof c.lightness === 'number') {
+      c.lightness = clamp01(randomIn(0.5, 1.2));
+    }
+    c.saturation = clamp01(randomIn(0.6, 1.2));
+    c.alpha = item.opacity;
+    stop.color = c;
+  });
+}
+
+function randomizeItemPosition(item) {
+  const v = paper.view.bounds;
+  const b = item.bounds;
+  const halfW = b.width / 2;
+  const halfH = b.height / 2;
+  const minX = v.left + halfW;
+  const maxX = v.right - halfW;
+  const minY = v.top + halfH;
+  const maxY = v.bottom - halfH;
+  const x = randomIn(minX, Math.max(minX, maxX));
+  const y = randomIn(minY, Math.max(minY, maxY));
+  item.position = new paper.Point(x, y);
+}
+
+function attachHoverHandlers(root) {
+  root.onMouseEnter = function () {
+    randomizeItemPosition(root);
+    randomizeItemStyle(root);
+  };
+  if (root.children) {
+    root.children.forEach(child => attachHoverHandlers(child));
+  }
+}
+
+async function loadSVG(url) {
+  return new Promise((resolve, reject) => {
+    paper.project.importSVG(url, {
+      expandShapes: true,
+      insert: false,
+      onLoad: resolve,
+      onError: reject
+    });
+  });
+}
 
 function hideAudioOverlay() {
   audioOverlay?.classList.add('hidden');
@@ -220,8 +221,6 @@ async function playRandom() {
   fadeTo(targetVolume, 1);
   return true;
 }
-
-const START_EVENTS = ['pointerdown', 'keydown', 'touchstart'];
 
 function toggleStartListeners(shouldAttach) {
   START_EVENTS.forEach(type => {
